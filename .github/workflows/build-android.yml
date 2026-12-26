@@ -1,0 +1,99 @@
+name: Web to APK Builder
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobId:
+        description: Build Job ID
+        required: true
+        type: string
+      userId:
+        description: Telegram User ID
+        required: true
+        type: string
+      payload:
+        description: Website URL or ZIP file path
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Website APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Accept Android Licenses
+        run: |
+          yes | sdkmanager --licenses || true
+
+      - name: Prepare Web Project
+        run: |
+          mkdir -p www
+          cat > www/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Web APK</title>
+          </head>
+          <body>
+            <h2>Website APK</h2>
+            <p>Website project is ready.</p>
+          </body>
+          </html>
+          EOF
+
+      - name: Setup Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/android
+          npm install -D @capacitor/cli
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.rissnotslow.webapk",
+            "appName": "RissNotSlow WebAPK",
+            "webDir": "www"
+          }
+          EOF
+
+      - name: Create Android Project
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebAPK-${{ inputs.jobId }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
